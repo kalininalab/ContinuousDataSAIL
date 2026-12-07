@@ -5,9 +5,10 @@ grows quadratically with the number of entities. Clustering replaces entities
 with groups and runs the interpolation on those instead, which shrinks n.
 
 The grouping is constrained: only entities that share both a start fold and an
-end fold may land in the same cluster. A cluster is then unambiguous at both
-endpoints, carries the summed weight of its members, and the rest of the
-algorithm applies to clusters exactly as it would to entities.
+end fold may land in the same cluster, and, when strata are in play, the same
+class as well. A cluster is then unambiguous at both endpoints, carries the
+summed weight of its members, and the rest of the algorithm applies to clusters
+exactly as it would to entities.
 
 The similarity matrix is always computed on the raw entities first and only
 then aggregated, which costs memory but avoids measuring similarity between
@@ -117,18 +118,20 @@ def cluster_precomputed_matrix(
 
 
 def cluster_within_groups(names, metric, label_start, label_end, total_clusters=50,
-                          linkage="average", entity_weights=None):
+                          linkage="average", entity_weights=None, strata=None,
+                          balanced_budget=False):
     """Cluster entities without mixing different start/end fold transitions.
 
-    Entities are first partitioned by the pair ``(start fold, end fold)``, and
-    clustering happens only inside each part. A cluster therefore has one start
-    fold and one end fold, which is what lets the transition graph be built on
-    clusters rather than entities.
+    Entities are first partitioned by the pair ``(start fold, end fold)``, plus
+    their class when ``strata`` is given, and clustering happens only inside
+    each part. A cluster therefore has one start fold, one end fold and one
+    class, which is what lets the transition graph be built on clusters rather
+    than entities.
 
     The cluster budget is split proportionally to part size. A part smaller
     than its budget is left alone, each of its entities becoming its own
-    cluster, and rounding drift is absorbed by the largest part so the totals
-    come out right.
+    cluster, and rounding drift is absorbed by one part so the totals come out
+    right.
 
     Parameters
     ----------
@@ -148,25 +151,56 @@ def cluster_within_groups(names, metric, label_start, label_end, total_clusters=
         Entity name -> weight. A cluster's weight is the sum of its members',
         which keeps Eq. (1) ranging over the same population it did before
         clustering.
+    strata : dict, optional
+        Entity name -> class. Adds the class to the partition key, so every
+        cluster is stratum-pure and monochromatic cycles stay meaningful at
+        cluster level.
+    balanced_budget : bool, default False
+        Force ``c(a, b) == c(b, a)`` for every pair of folds, so each fold has
+        as many outgoing as incoming clusters and the cluster-level graph is
+        balanced. Without this, a balanced *entity* graph can still produce
+        leftovers after clustering, because proportional rounding does not
+        preserve the balance. Rounding drift is then parked on a part with
+        ``start == end``, which contributes no edges at all and so cannot
+        unbalance anything.
 
     Returns
     -------
     tuple
         ``(cluster_names, cluster_map, cluster_metric, cluster_weights,
-        cluster_label_start, cluster_label_end)``, where ``cluster_map`` takes
-        an entity name to its cluster name.
+        cluster_label_start, cluster_label_end, cluster_strata)``, where
+        ``cluster_map`` takes an entity name to its cluster name and
+        ``cluster_strata`` is None when ``strata`` was not given.
     """
     name_to_idx = {n: i for i, n in enumerate(names)}
-    groups: Dict[Tuple[str, str], List[str]] = {}
+    groups: Dict[Tuple, List[str]] = {}
     for n in names:
-        groups.setdefault((label_start[n], label_end[n]), []).append(n)
+        key = ((label_start[n], label_end[n]) if strata is None
+               else (label_start[n], label_end[n], strata[n]))
+        groups.setdefault(key, []).append(n)
 
     raw = {k: total_clusters * len(v) / len(names) for k, v in groups.items()}
     budget = {k: max(1, round(b)) for k, b in raw.items()}
+
+    if balanced_budget:
+        for k in list(budget):
+            mirror = (k[1], k[0]) + tuple(k[2:])   # same class, reversed transition
+            if mirror in budget:
+                # The min() keeps both parts above their budget, so neither
+                # falls into the "too small to reduce" branch and silently
+                # produces a different number of clusters than the other.
+                shared = max(1, min(round((raw[k] + raw[mirror]) / 2),
+                                    len(groups[k]), len(groups[mirror])))
+                budget[k] = budget[mirror] = shared
+
     drift = total_clusters - sum(budget.values())
     if drift != 0:
-        biggest = max(groups, key=lambda k: len(groups[k]))
-        budget[biggest] = max(1, budget[biggest] + drift)
+        if balanced_budget:
+            diagonal = [k for k in groups if k[0] == k[1]]
+            target = max(diagonal or list(groups), key=lambda k: len(groups[k]))
+        else:
+            target = max(groups, key=lambda k: len(groups[k]))
+        budget[target] = max(1, budget[target] + drift)
 
     full_cluster_map: Dict[str, str] = {}
     for key, members in groups.items():
@@ -177,7 +211,8 @@ def cluster_within_groups(names, metric, label_start, label_end, total_clusters=
             sub_idx = [name_to_idx[m] for m in members]
             sub_metric = metric[np.ix_(sub_idx, sub_idx)]
             _, group_map, _ = cluster_precomputed_matrix(
-                members, sub_metric, budget[key], linkage=linkage, prefix=f"{key[0]}-{key[1]}::",
+                members, sub_metric, budget[key], linkage=linkage,
+                prefix="-".join(map(str, key)) + "::",
             )
             full_cluster_map.update(group_map)
 
@@ -198,5 +233,7 @@ def cluster_within_groups(names, metric, label_start, label_end, total_clusters=
     cluster_weights = {c: float(ew[members_of[c]].sum()) for c in cluster_names}
     cluster_label_start = {full_cluster_map[n]: label_start[n] for n in names}  # pure by construction
     cluster_label_end = {full_cluster_map[n]: label_end[n] for n in names}      # pure by construction
+    cluster_strata = None if strata is None else {full_cluster_map[n]: strata[n] for n in names}
 
-    return cluster_names, full_cluster_map, cluster_metric, cluster_weights, cluster_label_start, cluster_label_end
+    return (cluster_names, full_cluster_map, cluster_metric, cluster_weights,
+            cluster_label_start, cluster_label_end, cluster_strata)

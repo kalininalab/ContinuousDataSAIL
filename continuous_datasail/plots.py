@@ -1,14 +1,15 @@
 """Plotting the leakage curve.
 
-Matplotlib is forced onto the ``Agg`` backend at import time, because these
-functions run on cluster nodes with no display. Figures are created and closed
-through the object-oriented interface rather than the pyplot global state:
-DataSAIL's own ``save_matrix_tsne`` draws on whatever figure pyplot has active,
-so a figure left open here would end up underneath the next t-SNE plot.
+Figures are built straight from ``matplotlib.figure.Figure`` instead of through
+pyplot. That matters for two reasons. A library must not call
+``matplotlib.use()``: it overrides whatever backend the caller chose, which
+silently kills inline plotting for the rest of their notebook session. And
+pyplot keeps a global "current figure" that DataSAIL's own ``save_matrix_tsne``
+draws onto, so a figure left open here would end up underneath the next t-SNE
+plot. A bare Figure is registered nowhere, needs no closing, and picks its
+writer from the file extension, so it works headless with no backend set.
 """
-import matplotlib
-matplotlib.use("Agg")  # headless cluster nodes have no $DISPLAY; force a non-interactive backend
-import matplotlib.pyplot as plt
+from matplotlib.figure import Figure
 
 from .apply import apply_cycle
 from .leakage import leakage
@@ -44,6 +45,13 @@ def plot_leakage_curve(start_split, end_split, ranked_operations, names, metric,
         How many points to evaluate along the curve. Only the resolution of the
         picture depends on this; every operation is applied regardless, so the
         split the walk ends on is unaffected.
+
+    Returns
+    -------
+    (list of int, list of float)
+        The sampled k values and their leakages, so the curve can be measured
+        rather than only looked at. ``min(leakages) - leakages[0]`` is the depth
+        of the dip below the starting split.
     """
     # leakage() rebuilds a full n x n matrix every call. With thousands of
     # operations that dominates runtime for BOTH ranking methods. Sample at
@@ -63,7 +71,8 @@ def plot_leakage_curve(start_split, end_split, ranked_operations, names, metric,
     L_start = leakage(start_split, names, metric, weights)
     L_end = leakage(end_split, names, metric, weights)
 
-    fig, ax = plt.subplots(figsize=(8, 5))
+    fig = Figure(figsize=(8, 5))
+    ax = fig.subplots()
     ax.plot(ks, leakages, "-", lw=1.5)
     ax.axhline(L_start, color="#e34948", lw=1.5, ls="--", label="L(start_split)")
     ax.axhline(L_end, color="#1baf7a", lw=1.5, ls="--", label="L(end_split)")
@@ -73,4 +82,4 @@ def plot_leakage_curve(start_split, end_split, ranked_operations, names, metric,
     ax.legend()
     fig.tight_layout()
     fig.savefig(out_path)
-    plt.close(fig)   # never leave a figure open: the next t-SNE would draw onto it
+    return ks, leakages

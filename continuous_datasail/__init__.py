@@ -18,9 +18,20 @@ Entry points
 ------------
 :func:`continuous_split_1D`
     Interpolate between two splits of single entities.
+:func:`eulerian_continuous_split_1D`
+    Interpolate away from one split towards a generated random split of the
+    same shape, so fold sizes stay fixed along the whole sweep.
 :func:`continuous_split_2D`
     Interpolate a split of interaction pairs, by interpolating each axis and
     recombining them with an agreement rule.
+
+Stratification
+--------------
+Pass ``strata`` or ``strata_col`` to restrict the decomposition to cycles whose
+entities all share a class. Such a cycle moves entities only within their own
+stratum, so the (stratum x fold) table is identical at every point of the
+sweep. Combine it with :func:`eulerian_continuous_split_1D` to keep the fold
+sizes fixed as well, and check the result with :func:`strata_profile`.
 
 Layout
 ------
@@ -45,18 +56,23 @@ Note
 """
 from .apply import SplitResult, apply_cycle, apply_k_cycles, generate_split, generate_split_linear
 from .clustering import build_similarity_dataset, cluster_precomputed_matrix, cluster_within_groups
-from .graph import Operation, build_split_graph, decompose
+from .graph import (Operation, build_split_graph, decompose, decompose_by_stratum,
+                    random_split_like, strata_profile)
 from .leakage import leakage, leakage_pairwise, rank_operations, rank_operations_random
 from .loaders import assert_entity_pure, load_all_rows, load_fold_labels, load_fold_labels_2d
 from .plots import plot_leakage_curve
-from .split_1d import continuous_split_1D
+from .split_1d import continuous_split_1D, eulerian_continuous_split_1D
 from .split_2d import continuous_split_2D
 
 __version__ = "0.2.0"
 
 __all__ = [
     "continuous_split_1D",
+    "eulerian_continuous_split_1D",
     "continuous_split_2D",
+    "random_split_like",
+    "decompose_by_stratum",
+    "strata_profile",
     "leakage",
     "leakage_pairwise",
     "rank_operations",

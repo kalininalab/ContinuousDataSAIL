@@ -41,6 +41,10 @@ def continuous_split_2D(
         cache_path: Optional[Path] = None,
         k_method: str = "leakage",
         strict: bool = True,
+        e_strata_col: Optional[str] = None,
+        f_strata_col: Optional[str] = None,
+        require_eulerian: bool = False,
+        balanced_budget: bool = False,
 ) -> pd.DataFrame:
     """Interpolate a two-dimensional split from four one-dimensional endpoints.
 
@@ -74,6 +78,13 @@ def continuous_split_2D(
     strict : bool, default True
         Raise rather than warn when an endpoint is not entity-pure, or when
         the four endpoints do not cover the same interactions.
+    e_strata_col, f_strata_col : str, optional
+        Columns holding the class of each axis's entities. When given, that
+        axis is interpolated with monochromatic cycles only, so its
+        (stratum x fold) table is fixed along the sweep.
+    require_eulerian, balanced_budget : bool, default False
+        Passed to each axis's 1-D run. See
+        :func:`~.split_1d.continuous_split_1D`.
 
     Returns
     -------
@@ -151,6 +162,15 @@ def continuous_split_2D(
     e_weights = all_rows[e_id_col].value_counts().to_dict()
     f_weights = all_rows[f_id_col].value_counts().to_dict()
 
+    # Strata are read off the interaction table, one row per entity.
+    e_strata = f_strata = None
+    if e_strata_col is not None:
+        e_strata = (all_rows.drop_duplicates(subset=e_id_col)
+                            .set_index(e_id_col)[e_strata_col].to_dict())
+    if f_strata_col is not None:
+        f_strata = (all_rows.drop_duplicates(subset=f_id_col)
+                            .set_index(f_id_col)[f_strata_col].to_dict())
+
     # ---------------------------------------------------------------- entity labels
     e_start_points, e_start_label = load_fold_labels_2d(e_start_dir, e_id_col, e_value_col, folds)
     e_end_points, e_end_label = load_fold_labels_2d(e_end_dir, e_id_col, e_value_col, folds)
@@ -172,6 +192,10 @@ def continuous_split_2D(
     f_end_points = {k: v for k, v in f_end_points.items() if k in f_common}
     f_start_label = {k: v for k, v in f_start_label.items() if k in f_common}
     f_end_label = {k: v for k, v in f_end_label.items() if k in f_common}
+    if e_strata is not None:
+        e_strata = {k: v for k, v in e_strata.items() if k in e_common}
+    if f_strata is not None:
+        f_strata = {k: v for k, v in f_strata.items() if k in f_common}
 
     # ---------------------------------------------------------------- axis projections
     # NOTE: distinct names -- these must not clobber the four input directories.
@@ -212,6 +236,7 @@ def continuous_split_2D(
         percentages=axis_pcts, similarity=e_similarity, folds=folds,
         plots=False, curve=True, num_clusters=e_num_clusters, ranking_method=ranking_method,
         ranking_seed=ranking_seed, k_method=k_method, weights=e_weights, cache_path=e_cache_path,
+        strata=e_strata, require_eulerian=require_eulerian, balanced_budget=balanced_budget,
     )
     f_summary = continuous_split_1D(
         start_dir=f_start_proj, end_dir=f_end_proj, out_dir=f_out,
@@ -219,6 +244,7 @@ def continuous_split_2D(
         percentages=axis_pcts, similarity=f_similarity, folds=folds,
         plots=False, curve=True, num_clusters=f_num_clusters, ranking_method=ranking_method,
         ranking_seed=ranking_seed, k_method=k_method, weights=f_weights, cache_path=f_cache_path,
+        strata=f_strata, require_eulerian=require_eulerian, balanced_budget=balanced_budget,
     )
 
     e_ds = build_similarity_dataset(e_datatype, e_start_points, similarity=e_similarity,
