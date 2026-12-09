@@ -83,3 +83,54 @@ def plot_leakage_curve(start_split, end_split, ranked_operations, names, metric,
     fig.tight_layout()
     fig.savefig(out_path)
     return ks, leakages
+
+
+def plot_leakage_curves(traces, out_path, labels=None, L_start=None, L_end=None,
+                        step=0.05, title="Leakage vs. number of applied cycle operations"):
+    """Draw several leakage curves on one axis.
+
+    Takes traces that have already been computed rather than walking the
+    operations itself. The local-search rankers produce their curve as a
+    by-product, so no leakage has to be re-evaluated for the plot.
+
+    Parameters
+    ----------
+    traces : sequence of (ks, leakages)
+        One pair per series. ``ks`` is the number of operations applied.
+    out_path : str or Path
+        Where to write the PNG.
+    labels : sequence of str, optional
+        Legend entries, one per trace.
+    L_start, L_end : float, optional
+        Endpoint leakages, drawn as dashed reference lines.
+    step : float, default 0.05
+        Fraction of the sweep between drawn points, so 0.05 marks every 5%. Only
+        the drawing is thinned; the traces themselves are untouched.
+    title : str
+        Plot title.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+    """
+    fig = Figure(figsize=(8, 5))
+    ax = fig.subplots()
+    markers = ["o", "s", "^", "D", "v", "P", "X", "*"]
+    for i, (ks, leakages) in enumerate(traces):
+        ks, leakages = list(ks), list(leakages)
+        stride = max(1, int(len(ks) * step)) if step else 1
+        keep = sorted(set(list(range(0, len(ks), stride)) + [len(ks) - 1]))
+        lbl = labels[i] if labels is not None and i < len(labels) else f"run {i + 1}"
+        ax.plot([ks[j] for j in keep], [leakages[j] for j in keep],
+                marker=markers[i % len(markers)], ms=4, lw=1.4, label=lbl)
+    if L_start is not None:
+        ax.axhline(L_start, color="#e34948", lw=1.5, ls="--", label="L(start_split)")
+    if L_end is not None:
+        ax.axhline(L_end, color="#1baf7a", lw=1.5, ls="--", label="L(end_split)")
+    ax.set_xlabel("k (number of ranked operations applied)")
+    ax.set_ylabel("Leakage")
+    ax.set_title(title)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(out_path)
+    return fig

@@ -25,6 +25,16 @@ Entry points
     Interpolate a split of interaction pairs, by interpolating each axis and
     recombining them with an agreement rule.
 
+Ordering the steps
+------------------
+``ranking_method`` chooses how the operations are ordered between the endpoints.
+``"leakage"`` scores each one once against the starting split; ``"local"``
+rescores against the current split at every step, which finds a deeper minimum;
+``"hybrid"`` runs local search down to that minimum and random order thereafter,
+so the minimum is a new optimum, with lower leakage than the starting split and
+a substantial fraction of entities already moved, from which the remainder is
+interpolated randomly. ``"random"`` shuffles.
+
 Stratification
 --------------
 Pass ``strata`` or ``strata_col`` to restrict the decomposition to cycles whose
@@ -60,7 +70,9 @@ from .graph import (Operation, build_split_graph, decompose, decompose_by_stratu
                     random_split_like, strata_profile)
 from .leakage import leakage, leakage_pairwise, rank_operations, rank_operations_random
 from .loaders import assert_entity_pure, load_all_rows, load_fold_labels, load_fold_labels_2d
-from .plots import plot_leakage_curve
+from .plots import plot_leakage_curve, plot_leakage_curves
+from .ranking import (LocalSearchResult, hybrid_search, leakage_trace, local_search,
+                      rank_operations_hybrid, rank_operations_local)
 from .split_1d import continuous_split_1D, eulerian_continuous_split_1D
 from .split_2d import continuous_split_2D
 
@@ -93,4 +105,11 @@ __all__ = [
     "load_fold_labels",
     "load_fold_labels_2d",
     "plot_leakage_curve",
+    "plot_leakage_curves",
+    "local_search",
+    "leakage_trace",
+    "hybrid_search",
+    "rank_operations_local",
+    "rank_operations_hybrid",
+    "LocalSearchResult",
 ]
